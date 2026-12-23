@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="hi-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jugnu ki Udaan</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#17264a">
+<link rel="icon" href="icon-192.png">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#17264a;font-family:"Trebuchet MS",system-ui,sans-serif}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Jugnu ki Udaan: tap ya spacebar se jugnu ko chhodo"></canvas>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d');
+let W,H,f,lamps,score,best=0,state='start',cam,dark,combo,msg,msgT,last=0,overAt=0;
+try{best=+localStorage.getItem('jugnuBest')||0}catch(e){}
+
+function size(){
+  const d=devicePixelRatio||1;
+  W=innerWidth;H=innerHeight;
+  c.width=W*d;c.height=H*d;x.setTransform(d,0,0,d,0,0);
+}
+addEventListener('resize',()=>{size();reset();state='start'});
+
+function lamp(y,i){
+  const span=Math.min(W,440),left=(W-span)/2;
+  return{
+    x:left+60+Math.random()*(span-120),y,
+    r:Math.max(34,52-i*.7),
+    bx:0,move:i>7&&Math.random()<.45?40:0,
+    t:Math.random()*6,lit:false,i
+  };
+}
+function reset(){
+  score=0;combo=0;cam=0;msg='';msgT=0;
+  lamps=[lamp(H*.7,0)];lamps[0].x=W/2;lamps[0].lit=true;
+  for(let i=1;i<6;i++)lamps.push(lamp(lamps[i-1].y-160,i));
+  lamps.forEach(l=>l.bx=l.x);
+  f={on:lamps[0],a:0,dir:1,x:W/2,y:H*.7,vx:0,vy:0,air:0,trail:[]};
+  dark=H+140;
+}
+function tap(){
+  if(state==='over'){if(performance.now()-overAt>500){reset();state='play'}return}
+  if(state==='start'){state='play';return}
+  if(!f.on)return;
+  const s=470;
+  f.vx=-Math.sin(f.a)*f.dir*s;
+  f.vy=Math.cos(f.a)*f.dir*s;
+  f.from=f.on;f.on=null;f.air=0;
+}
+c.addEventListener('pointerdown',e=>{e.preventDefault();tap()});
+addEventListener('keydown',e=>{if(e.code==='Space'||e.code==='Enter'){e.preventDefault();if(!e.repeat)tap()}});
+
+function over(){
+  state='over';overAt=performance.now();
+  if(score>best){best=score;try{localStorage.setItem('jugnuBest',best)}catch(e){}}
+}
+function update(dt){
+  for(const l of lamps){
+    if(l.move){l.t+=dt;l.x=l.bx+Math.sin(l.t*1.6)*l.move}
+  }
+  if(f.on){
+    f.a+=f.dir*dt*(3+Math.min(score,30)*.05);
+    f.x=f.on.x+Math.cos(f.a)*f.on.r;
+    f.y=f.on.y+Math.sin(f.a)*f.on.r;
+  }else{
+    f.air+=dt;
+    f.x+=f.vx*dt;f.y+=f.vy*dt;
+    for(const l of lamps){
+      if(l===f.from)continue;
+      const dx=f.x-l.x,dy=f.y-l.y,d=Math.hypot(dx,dy);
+      if(d<l.r+6){
+        f.on=l;f.a=Math.atan2(dy,dx);
+        f.dir=(dx*f.vy-dy*f.vx)>0?1:-1;
+        if(!l.lit){
+          l.lit=true;
+          combo=f.air<.45?combo+1:0;
+          const gain=1+Math.min(combo,3);
+          score+=gain;
+          msg=combo?'Tez udaan! +'+gain:'+1';msgT=1;
+        }
+        break;
+      }
+    }
+    if(f.x<0||f.x>W){f.vx*=-1;f.x=Math.max(0,Math.min(W,f.x))}
+    if(f.air>2.2||f.y>cam+H+30)over();
+  }
+  cam+=(Math.min(cam,f.y-H*.65)-cam)*Math.min(1,dt*5);
+  dark-=dt*(18+Math.min(score,60)*.9);
+  dark=Math.min(dark,cam+H+140);
+  if(f.y>dark)over();
+  while(lamps[lamps.length-1].y>cam-200){
+    const p=lamps[lamps.length-1],l=lamp(p.y-(150+Math.random()*50),p.i+1);
+    l.bx=l.x;lamps.push(l);
+  }
+  lamps=lamps.filter(l=>l.y<cam+H+200);
+  f.trail.push([f.x,f.y]);if(f.trail.length>16)f.trail.shift();
+  msgT-=dt;
+}
+function circle(px,py,r,col){x.fillStyle=col;x.beginPath();x.arc(px,py,r,0,7);x.fill()}
+function glow(px,py,r,a){
+  const g=x.createRadialGradient(px,py,0,px,py,r);
+  g.addColorStop(0,`rgba(255,196,77,${a})`);g.addColorStop(1,'rgba(255,196,77,0)');
+  x.fillStyle=g;x.fillRect(px-r,py-r,r*2,r*2);
+}
+function text(t,y,s,col='#fff4d6'){
+  x.fillStyle=col;x.textAlign='center';x.font=`bold ${s}px "Trebuchet MS",sans-serif`;
+  x.fillText(t,W/2,y,W-24);
+}
+function draw(now){
+  x.fillStyle='#17264a';x.fillRect(0,0,W,H);
+  for(let i=0;i<45;i++){
+    const sy=((i*137-cam*.2)%H+H)%H;
+    circle((i*89)%W,sy,i%5?1:2,'#8ea2d0');
+  }
+  x.save();x.translate(0,-cam);
+  for(const l of lamps){
+    x.setLineDash([3,8]);x.strokeStyle=l.lit?'#ffc44d':'#6f83b5';x.lineWidth=2;
+    x.beginPath();x.arc(l.x,l.y,l.r,0,7);x.stroke();x.setLineDash([]);
+    if(l.lit)glow(l.x,l.y,70,.45);
+    x.fillStyle='#c4633a';x.beginPath();x.arc(l.x,l.y,18,0,Math.PI);x.fill();
+    if(l.lit){
+      const h=16+Math.sin(now/90+l.i)*3;
+      x.fillStyle='#ffd56a';x.beginPath();x.moveTo(l.x,l.y-h);
+      x.quadraticCurveTo(l.x+10,l.y-2,l.x,l.y);x.quadraticCurveTo(l.x-10,l.y-2,l.x,l.y-h);x.fill();
+    }
+  }
+  f.trail.forEach((p,i)=>circle(p[0],p[1],i/5,`rgba(200,255,120,${i/32})`));
+  glow(f.x,f.y,30,.6);circle(f.x,f.y,6,'#e4ff8a');
+  const g=x.createLinearGradient(0,dark-70,0,dark+10);
+  g.addColorStop(0,'rgba(5,7,18,0)');g.addColorStop(1,'#050712');
+  x.fillStyle=g;x.fillRect(0,dark-70,W,80);
+  x.fillStyle='#050712';x.fillRect(0,dark+10,W,H+300);
+  x.restore();
+  const top=Math.max(56,H*.09);
+  if(state==='play'){
+    text(score,top,40);
+    if(msgT>0)text(msg,top+32,18,'#ffc44d');
+  }else{
+    x.fillStyle='rgba(5,7,18,.78)';x.fillRect(0,H*.18,W,230);
+    if(state==='start'){
+      text('Jugnu ki Udaan',H*.18+55,34,'#ffc44d');
+      text('Tap karo, jugnu ud jayega.',H*.18+100,18);
+      text('Agle diye ke ghere tak pahuncho.',H*.18+128,18);
+      text('Andhera upar aa raha hai!',H*.18+156,18);
+      text('Shuru karne ke liye tap karo',H*.18+205,16,'#e4ff8a');
+    }else{
+      text('Roshni bujh gayi',H*.18+55,30,'#ffc44d');
+      text('Score: '+score,H*.18+110,26);
+      text('Best: '+best,H*.18+142,18);
+      text('Dobara khelne ke liye tap karo',H*.18+200,16,'#e4ff8a');
+    }
+  }
+}
+function loop(now){
+  const dt=Math.min(.02,(now-last)/1000||0);last=now;
+  if(state==='play')update(dt);
+  else if(state==='start'){f.a+=dt*3;f.x=f.on.x+Math.cos(f.a)*f.on.r;f.y=f.on.y+Math.sin(f.a)*f.on.r}
+  draw(now);requestAnimationFrame(loop);
+}
+size();reset();requestAnimationFrame(loop);
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
